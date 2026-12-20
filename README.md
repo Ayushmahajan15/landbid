@@ -32,23 +32,27 @@ The life of a listing:
 
 ```mermaid
 flowchart LR
-    A[Seller creates listing] --> B[pending_review]
-    B -- admin approves --> C[active<br/>shown publicly]
-    B -- admin rejects --> R[rejected]
-    C -- seller starts auction --> D[under_auction]
-    D -- ends with bids --> E[sold]
-    D -- ends with no bids --> C
+    A["Seller creates listing"] --> B["pending_review"]
+    B -->|"admin approves"| C["active (shown publicly)"]
+    B -->|"admin rejects"| R["rejected"]
+    C -->|"seller starts auction"| D["under_auction"]
+    D -->|"ends with bids"| E["sold"]
+    D -->|"ends with no bids"| C
 ```
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    Browser["React app<br/>(Vite, port 5173)"] -- "/api (HTTP)" --> API
-    Browser -- "/api/auctions/{id}/live<br/>(WebSocket)" --> API
-    API["FastAPI<br/>(port 8000)"] --> DB[("PostgreSQL<br/>(port 5433)")]
-    Job["Background job<br/>every 30 s"] -- closes ended auctions --> DB
-    Job -. "'closed' message" .-> API
+    Browser["React app (Vite, port 5173)"]
+    API["FastAPI (port 8000)"]
+    DB["PostgreSQL (port 5433)"]
+    Job["Background job, every 30 s"]
+    Browser -->|"HTTP /api"| API
+    Browser -->|"WebSocket: live auction"| API
+    API --> DB
+    Job -->|"closes ended auctions"| DB
+    Job -->|"sends closed message"| API
 ```
 
 In development the Vite dev server proxies `/api` (including the WebSocket) to
