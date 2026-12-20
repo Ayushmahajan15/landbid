@@ -1,23 +1,27 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
-import { api, clearToken, getToken, setToken } from '../api.js'
+import { api, clearToken, refreshAccessToken, setSessionEndedHandler, setToken } from '../api.js'
 import { AuthContext } from './AuthContext.js'
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
-  // true until we know whether a saved token is still valid
-  const [loading, setLoading] = useState(() => Boolean(getToken()))
+  // true until we know whether the browser still has a valid session
+  const [loading, setLoading] = useState(true)
 
-  // On first load, if a token was saved, ask the backend who it belongs to.
   useEffect(() => {
-    if (!getToken()) return
-    api('/api/auth/me')
-      .then(setUser)
-      .catch(() => clearToken()) // expired or invalid: forget it
+    // If a refresh fails later (session expired or revoked), show logged out.
+    setSessionEndedHandler(() => setUser(null))
+
+    // On page load the access token (kept in memory) is gone. Use the
+    // httpOnly refresh cookie, if the browser has one, to get a new one.
+    refreshAccessToken()
+      .then((ok) => (ok ? api('/api/auth/me').then(setUser) : null))
+      .catch(() => clearToken())
       .finally(() => setLoading(false))
   }, [])
 
   const login = useCallback(async (email, password) => {
+    // The response also sets the refresh cookie.
     const { access_token } = await api('/api/auth/login', {
       method: 'POST',
       body: { email, password },
@@ -34,7 +38,13 @@ export function AuthProvider({ children }) {
     [login],
   )
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    try {
+      // Ends the session on the server and deletes the cookie.
+      await api('/api/auth/logout', { method: 'POST' })
+    } catch {
+      // Even if the server cannot be reached, log out in this tab.
+    }
     clearToken()
     setUser(null)
   }, [])

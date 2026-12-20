@@ -6,9 +6,11 @@ export function Layout() {
   const { user, loading, logout } = useAuth()
   const navigate = useNavigate()
 
-  function handleLogout() {
-    logout()
+  async function handleLogout() {
+    // Leave the page first: if we are on a protected page (e.g. /admin),
+    // logging out first would make it redirect to /login instead.
     navigate('/')
+    await logout()
   }
 
   return (

@@ -5,7 +5,6 @@ from sqlalchemy.orm import Session
 
 from app.models.user import User
 from app.schemas.user import UserLogin, UserRegister
-from app.security.jwt import create_access_token
 from app.security.password import hash_password, verify_password
 
 DUMMY_HASH = hash_password("not-a-real-password")
@@ -33,7 +32,8 @@ def register_user(db: Session, data: UserRegister) -> User:
     return user
 
 
-def login_user(db: Session, data: UserLogin) -> str:
+def login_user(db: Session, data: UserLogin) -> User:
+    """Check email and password. Returns the user; the route issues tokens."""
     user = db.scalar(select(User).where(User.email == data.email.lower()))
     password_hash = user.password_hash if user else DUMMY_HASH
     password_is_correct = verify_password(data.password, password_hash)
@@ -50,4 +50,4 @@ def login_user(db: Session, data: UserLogin) -> str:
             detail="This account is suspended",
         )
 
-    return create_access_token(user.id, user.role)
+    return user

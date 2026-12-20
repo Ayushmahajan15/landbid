@@ -1,13 +1,27 @@
 // One place for every call to the backend.
 
-const TOKEN_KEY = 'landbid_token'
+// The short-lived access token (15 minutes) lives only in memory: no other
+// script can find it in localStorage, and it is gone when the tab closes.
+// The long-lived refresh token is an httpOnly cookie that JavaScript cannot
+// read at all; the browser sends it to /api/auth/refresh by itself.
+let accessToken = null
 
-// For now the access token is kept in localStorage so a page refresh keeps you
-// logged in. Any script on the page can read localStorage, so the refresh-token
-// step will move the long-lived token into an httpOnly cookie instead.
-export const getToken = () => localStorage.getItem(TOKEN_KEY)
-export const setToken = (token) => localStorage.setItem(TOKEN_KEY, token)
-export const clearToken = () => localStorage.removeItem(TOKEN_KEY)
+export const setToken = (token) => {
+  accessToken = token
+}
+export const clearToken = () => {
+  accessToken = null
+}
+
+// Earlier versions stored the token in localStorage. Remove it if present.
+localStorage.removeItem('landbid_token')
+
+// Called when the session ends (refresh token expired or revoked), so the
+// app can show the user as logged out. Set by AuthProvider.
+let onSessionEnded = () => {}
+export const setSessionEndedHandler = (handler) => {
+  onSessionEnded = handler
+}
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -29,17 +43,61 @@ function errorMessage(body) {
   return 'Something went wrong. Please try again.'
 }
 
-export async function api(path, { method = 'GET', body } = {}) {
+async function postRefresh() {
+  const response = await fetch('/api/auth/refresh', { method: 'POST' })
+  if (!response.ok) return false
+  setToken((await response.json()).access_token)
+  return true
+}
+
+// Each refresh token works only once. If two refreshes ran at the same time
+// with the same cookie, the backend would see the second as a stolen token
+// and end the session. So:
+// - within this tab, everyone waits for the one refresh already running;
+// - across tabs, the Web Locks API lets only one tab refresh at a time, so
+//   the next tab sends the NEW cookie the first tab just received.
+let refreshInFlight = null
+export function refreshAccessToken() {
+  if (!refreshInFlight) {
+    const run = navigator.locks
+      ? navigator.locks.request('landbid-refresh', postRefresh)
+      : postRefresh()
+    refreshInFlight = run
+      .catch(() => false)
+      .then((ok) => {
+        if (!ok) clearToken()
+        return ok
+      })
+      .finally(() => {
+        refreshInFlight = null
+      })
+  }
+  return refreshInFlight
+}
+
+async function send(path, method, body) {
   const headers = {}
   if (body !== undefined) headers['Content-Type'] = 'application/json'
-  const token = getToken()
-  if (token) headers.Authorization = `Bearer ${token}`
-
-  const response = await fetch(path, {
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`
+  return fetch(path, {
     method,
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   })
+}
+
+export async function api(path, { method = 'GET', body } = {}) {
+  let response = await send(path, method, body)
+
+  // 401 on a normal call usually means the 15-minute access token expired.
+  // Get a new one with the refresh cookie and try once more.
+  if (response.status === 401 && accessToken && !path.startsWith('/api/auth/')) {
+    if (await refreshAccessToken()) {
+      response = await send(path, method, body)
+    } else {
+      onSessionEnded()
+    }
+  }
 
   const data = response.status === 204 ? null : await response.json().catch(() => null)
   if (!response.ok) throw new ApiError(response.status, errorMessage(data))
