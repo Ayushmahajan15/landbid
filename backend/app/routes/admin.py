@@ -2,9 +2,10 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.schemas.auction import AuctionResponse
 from app.schemas.property import PropertyResponse, PropertyReview
 from app.security.permissions import require_role
-from app.services import admin_service
+from app.services import admin_service, auction_service
 
 router = APIRouter(
     prefix="/api/admin",
@@ -25,3 +26,8 @@ def review_property(
     db: Session = Depends(get_db),
 ):
     return admin_service.review_property(db, property_id, data.decision)
+
+
+@router.post("/auctions/{auction_id}/close", response_model=AuctionResponse)
+def close_auction(auction_id: int, db: Session = Depends(get_db)):
+    return auction_service.close_auction(db, auction_id)

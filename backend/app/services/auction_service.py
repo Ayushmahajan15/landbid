@@ -72,3 +72,62 @@ def get_auction(db: Session, auction_id: int) -> Auction:
             detail="Auction not found",
         )
     return found
+
+
+def _finish_auction(db: Session, auction: Auction) -> None:
+    """Close an ended auction. The caller must hold the auction row lock."""
+    found = db.get(Property, auction.property_id, with_for_update=True)
+    auction.status = "completed"
+    if auction.highest_bidder_id is None:
+        # Nobody bid, so the seller can put the land up for auction again.
+        found.status = "active"
+    else:
+        # The winner is the highest bidder, already saved by the bidding step.
+        found.status = "sold"
+
+
+def close_auction(db: Session, auction_id: int) -> Auction:
+    """Close one ended auction straight away (used by the admin endpoint)."""
+    auction = db.get(Auction, auction_id, with_for_update=True)
+    if auction is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Auction not found",
+        )
+    if auction.status != "scheduled":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This auction is already closed",
+        )
+    if datetime.now(timezone.utc) < auction.end_time:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This auction has not ended yet",
+        )
+
+    _finish_auction(db, auction)
+    db.commit()
+    db.refresh(auction)
+    return auction
+
+
+def close_ended_auctions(db: Session) -> int:
+    """Close every auction whose end time has passed. Returns how many closed."""
+    query = (
+        select(Auction)
+        .where(
+            Auction.status == "scheduled",
+            Auction.end_time <= datetime.now(timezone.utc),
+        )
+        .order_by(Auction.end_time)
+        .limit(100)
+        # Lock the rows we close. SKIP LOCKED: if another worker or a bid is
+        # already holding a row, skip it now instead of waiting; the next run
+        # will pick it up.
+        .with_for_update(skip_locked=True)
+    )
+    auctions = list(db.scalars(query))
+    for auction in auctions:
+        _finish_auction(db, auction)
+    db.commit()
+    return len(auctions)
