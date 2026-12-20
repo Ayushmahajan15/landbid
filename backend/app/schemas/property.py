@@ -5,6 +5,9 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class PropertyCreate(BaseModel):
+    # Remove spaces typed by accident at the start or end of text fields.
+    model_config = ConfigDict(str_strip_whitespace=True)
+
     title: str = Field(min_length=5, max_length=150)
     description: str = Field(min_length=10, max_length=5000)
     property_type: Literal["agricultural", "residential", "commercial", "industrial"]

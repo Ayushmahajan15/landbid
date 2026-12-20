@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.models.auction import Auction
 from app.models.property import Property
@@ -60,6 +60,8 @@ def list_open_auctions(db: Session) -> list[Auction]:
         )
         .order_by(Auction.end_time)
         .limit(50)
+        # Load all their land details in one extra query, not one per auction.
+        .options(selectinload(Auction.listing))
     )
     return list(db.scalars(query))
 

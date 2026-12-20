@@ -1,9 +1,10 @@
 from datetime import datetime
 
 from sqlalchemy import BigInteger, CheckConstraint, DateTime, ForeignKey, String, func
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+from app.models.property import Property
 
 
 class Auction(Base):
@@ -37,3 +38,7 @@ class Auction(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
+
+    # The land being auctioned. Not a column: SQLAlchemy loads it through
+    # property_id when we ask for it (we do, for the auction pages).
+    listing: Mapped[Property] = relationship()

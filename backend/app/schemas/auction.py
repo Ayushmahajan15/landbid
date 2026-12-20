@@ -2,6 +2,8 @@ from datetime import datetime
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from app.schemas.property import PropertyResponse
+
 
 class AuctionCreate(BaseModel):
     property_id: int
@@ -26,3 +28,4 @@ class AuctionResponse(BaseModel):
     end_time: datetime
     status: str
     created_at: datetime
+    listing: PropertyResponse
