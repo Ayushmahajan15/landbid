@@ -1,7 +1,8 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.live import rooms
 from app.schemas.auction import AuctionResponse
 from app.schemas.property import PropertyResponse, PropertyReview
 from app.security.permissions import require_role
@@ -29,5 +30,13 @@ def review_property(
 
 
 @router.post("/auctions/{auction_id}/close", response_model=AuctionResponse)
-def close_auction(auction_id: int, db: Session = Depends(get_db)):
-    return auction_service.close_auction(db, auction_id)
+def close_auction(
+    auction_id: int,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    auction = auction_service.close_auction(db, auction_id)
+    background_tasks.add_task(
+        rooms.broadcast, auction_id, auction_service.closed_message(auction)
+    )
+    return auction

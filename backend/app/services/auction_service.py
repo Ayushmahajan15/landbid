@@ -111,8 +111,8 @@ def close_auction(db: Session, auction_id: int) -> Auction:
     return auction
 
 
-def close_ended_auctions(db: Session) -> int:
-    """Close every auction whose end time has passed. Returns how many closed."""
+def close_ended_auctions(db: Session) -> list[Auction]:
+    """Close every auction whose end time has passed. Returns the ones closed."""
     query = (
         select(Auction)
         .where(
@@ -130,4 +130,41 @@ def close_ended_auctions(db: Session) -> int:
     for auction in auctions:
         _finish_auction(db, auction)
     db.commit()
-    return len(auctions)
+    return auctions
+
+
+# ---- Messages sent to live watchers over WebSocket ----
+
+
+def next_minimum_bid(auction: Auction) -> int:
+    if auction.current_bid_paise is None:
+        return auction.starting_price_paise
+    return auction.current_bid_paise + auction.min_increment_paise
+
+
+def snapshot_message(auction: Auction) -> dict:
+    """The full current state, sent once when a watcher connects."""
+    return {
+        "type": "snapshot",
+        "auction_id": auction.id,
+        "status": auction.status,
+        "current_bid_paise": auction.current_bid_paise,
+        "highest_bidder_id": auction.highest_bidder_id,
+        "min_next_bid_paise": next_minimum_bid(auction),
+        "start_time": auction.start_time.isoformat(),
+        "end_time": auction.end_time.isoformat(),
+    }
+
+
+def closed_message(auction: Auction) -> dict:
+    return {
+        "type": "closed",
+        "auction_id": auction.id,
+        "winner_id": auction.highest_bidder_id,
+        "final_bid_paise": auction.current_bid_paise,
+    }
+
+
+def load_snapshot(db: Session, auction_id: int) -> dict | None:
+    auction = db.get(Auction, auction_id)
+    return None if auction is None else snapshot_message(auction)

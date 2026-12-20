@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.models.auction import Auction
 from app.models.bid import Bid
 from app.models.user import User
+from app.services.auction_service import next_minimum_bid
 
 
 def conflict(detail: str) -> HTTPException:
@@ -34,10 +35,7 @@ def place_bid(db: Session, buyer: User, auction_id: int, amount_paise: int) -> B
     if auction.highest_bidder_id == buyer.id:
         raise conflict("You are already the highest bidder")
 
-    if auction.current_bid_paise is None:
-        minimum = auction.starting_price_paise
-    else:
-        minimum = auction.current_bid_paise + auction.min_increment_paise
+    minimum = next_minimum_bid(auction)
     if amount_paise < minimum:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -63,3 +61,17 @@ def list_bids(db: Session, auction_id: int) -> list[Bid]:
         .limit(50)
     )
     return list(db.scalars(query))
+
+
+def bid_message(db: Session, bid: Bid) -> dict:
+    """What live watchers receive when a new bid is accepted."""
+    auction = db.get(Auction, bid.auction_id)
+    return {
+        "type": "bid",
+        "auction_id": bid.auction_id,
+        "bid_id": bid.id,
+        "bidder_id": bid.bidder_id,
+        "amount_paise": bid.amount_paise,
+        "min_next_bid_paise": next_minimum_bid(auction),
+        "created_at": bid.created_at.isoformat(),
+    }
