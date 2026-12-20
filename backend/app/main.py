@@ -3,10 +3,12 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.routes import auth
+from app.routes import admin, auth, properties
 
 app = FastAPI(title="LandBid API")
 app.include_router(auth.router)
+app.include_router(properties.router)
+app.include_router(admin.router)
 
 
 @app.get("/api/health")

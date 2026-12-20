@@ -1,0 +1,27 @@
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.schemas.property import PropertyResponse, PropertyReview
+from app.security.permissions import require_role
+from app.services import admin_service
+
+router = APIRouter(
+    prefix="/api/admin",
+    tags=["Admin"],
+    dependencies=[Depends(require_role("admin"))],
+)
+
+
+@router.get("/properties/pending", response_model=list[PropertyResponse])
+def list_pending_properties(db: Session = Depends(get_db)):
+    return admin_service.list_pending_properties(db)
+
+
+@router.patch("/properties/{property_id}/review", response_model=PropertyResponse)
+def review_property(
+    property_id: int,
+    data: PropertyReview,
+    db: Session = Depends(get_db),
+):
+    return admin_service.review_property(db, property_id, data.decision)
